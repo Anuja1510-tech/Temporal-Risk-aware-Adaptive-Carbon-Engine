@@ -1,0 +1,4 @@
+task_id,task_name,arrival_time,duration_seconds,deadline,energy_kwh,cpu_cores,max_delay_seconds
+task-001,Model training,2026-12-04T01:00:00Z,1800,2026-12-04T05:00:00Z,0.040,2,3600
+task-002,Data transform,2026-12-04T02:00:00Z,2400,2026-12-04T06:00:00Z,0.025,1,3600
+task-003,Report build,2026-12-04T03:00:00Z,1200,2026-12-04T07:00:00Z,0.012,1,3600

@@ -599,7 +599,12 @@ class EventScheduler:
         self.advance(release)
         if self.track_seen:
             self.seen_small_run.add(task_id)
-        energy = estimate_energy_kwh(duration, cores, self.config.power_per_core_watts)
+        energy = float(task.get(
+            "energy_kwh",
+            estimate_energy_kwh(duration, cores, self.config.power_per_core_watts),
+        ))
+        if not math.isfinite(energy) or energy < 0:
+            return self._row(task, "infeasible", "invalid_energy_kwh", "ineligible", "invalid_energy_kwh")
         forecast_status, forecast_reason = self._forecast_eligibility(task)
         scored: list[tuple[float, float]] = []
         if self.strategy == "trace":
@@ -610,7 +615,11 @@ class EventScheduler:
             self.counters["forecast_scoring_seconds"] += time.perf_counter() - scoring_started
         if cores > self.config.cpu_capacity + 1e-9:
             return self._row(task, "infeasible", "cpu_request_exceeds_capacity", forecast_status, forecast_reason, energy=energy)
-        deadline = release + self.config.max_delay_seconds
+        deadline = min(
+            release + self.config.max_delay_seconds,
+            release + float(task.get("max_delay_seconds", self.config.max_delay_seconds)),
+            float(task.get("deadline_seconds", math.inf)) - duration,
+        )
         chosen: float | None = None
         decision = "earliest_feasible"
         if self.strategy == "trace":
@@ -729,6 +738,9 @@ def _read_ordered_tasks(
                 "duration_seconds": float(row["duration_seconds"]),
                 "cpu_cores": float(row["cpu_cores"]),
             }
+            for optional in ("energy_kwh", "deadline_seconds", "max_delay_seconds"):
+                if optional in row and row[optional] != "":
+                    task[optional] = float(row[optional])
             key = (task["start_time"], task_id)
             if previous is not None and key < previous:
                 raise ValueError("Chronological workload must be ordered by release time and stable task ID")

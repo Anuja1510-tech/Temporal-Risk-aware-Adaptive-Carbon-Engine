@@ -86,7 +86,7 @@ py -m pip install -r requirements.txt
 py -m pytest -q -o cache_dir=C:\TRACE_pytest_cache --basetemp=C:\TRACE_test_temp
 ```
 
-Verified result: 93 passed; one third-party `dateutil` deprecation warning. Create writable pytest temp/cache directories on systems where these paths do not exist.
+Latest verification: 108 passed, 1 skipped, 1 third-party `dateutil` deprecation warning. The skipped XLS upload case needs the optional `xlwt` test writer. Use writable pytest temp/cache directories on systems where the example paths do not exist.
 
 ## Safe commands
 
@@ -134,12 +134,54 @@ For staged runs, recovery, and the explicit full-scale command, read [the reprod
 
 The model uses assumed power, a short historical replay, incomplete source provenance, and an index-based workload/carbon timeline. It excludes facility energy, hardware embodied emissions, and several resource constraints. The result is a constrained simulation rather than measured production savings. Future work should use longer provenance-complete carbon histories, record live forecast issue times, measure system energy, test more workloads and regions, and evaluate uncertainty under temporal shift.
 
-## Local dashboard
+## Interactive dashboard
 
-Start the read-only TRACE dashboard from the repository root with:
+Start the local TRACE dashboard from the repository root with:
 
 ```cmd
 py dashboard/server.py
 ```
 
-Then open http://127.0.0.1:8000. The dashboard reads Phase 6 evaluation, historical forecast, validation, and independent ledger audit artifacts through a small Python standard-library server. The read-only endpoints are `/api/dashboard` and `/api/health`. It does not launch or modify a simulation. The frontend has no build step or additional Python dependencies. If artifacts are missing, the dashboard reports that rather than substituting demo metrics.
+Then open http://127.0.0.1:8000. The existing overview and `/api/dashboard` and `/api/health` endpoints continue to read Phase 6 research artifacts. New Workload Management, Carbon Data, Scheduling Configuration, Schedule Visualization, Carbon Analytics, and Run Validation views support local user runs. The frontend has no build step. Install `requirements.txt` to enable XLSX (`openpyxl`) and XLS (`xlrd`) imports.
+
+### Interactive workflow
+
+1. Open **Workload management** and enter tasks or upload CSV/XLSX/XLS. Required columns: `task_id`, `task_name`, `arrival_time`, `duration_seconds`, `deadline`, and `energy_kwh`. Timestamps require a date and are interpreted as UTC. Download `dashboard/templates/workload_template.csv` for a sample.
+2. Open **Carbon data** and select TRACE historical replay for the existing IN-WE backtest, or upload carbon data with `timestamp` and `carbon_intensity`. Units convert to gCO2e/kWh. Historical rows remain observations. Uploaded-scenario runs require future-dated, continuous hourly values. Combined mode requires historical observations and future scenarios in the same continuous file; it uses historical values only as observations and the future values only as scenario forecasts. Optional `lower_bound` and `upper_bound` columns feed TRACE's existing uncertainty penalty. Missing bounds become zero-width intervals, not calibrated confidence. The carbon template contains example scenario values, not a live grid feed.
+3. Choose one CPU pool or fixed assignments across named CPU pools in **Scheduling configuration**. Multi-resource mode requires each task to name a configured resource and supplies each pool's CPU capacity as JSON. TRACE runs the existing event scheduler independently for each pool; it does not choose or move tasks between pools. Supplied task energy is used directly for emissions; task shifting does not imply energy reduction.
+4. Review the generated FIFO baseline and TRACE schedules, download the TRACE ledger, and inspect analytics and run validation. The FIFO schedule is generated from the same task list; uploaded `original_start`/`original_end` metadata is retained but not replayed. Each run has a unique ID and workspace under ignored `results/dashboard_user_data/`.
+
+API upload requests use JSON containing `filename`, base64 `content_base64`, and optional `mapping` from normalized field names to source columns.
+
+Example multi-resource run configuration:
+
+```json
+{
+  "resource_mode": "multi",
+  "resources": [
+    {"resource_id": "cpu-a", "cpu_capacity": 4},
+    {"resource_id": "cpu-b", "cpu_capacity": 8}
+  ]
+}
+```
+
+Set each task's optional `resource_id` to one of the configured IDs. GPU, memory, dependencies, resource availability windows, and automatic cross-resource placement are not enforced by this scheduler extension. Imported tasks marked started, running, or committed are rejected because the event engine only retains tasks committed during the current run.
+
+| Method and route | Purpose |
+|---|---|
+| `POST /api/workloads/inspect` | Return columns and automatic mapping suggestions |
+| `POST /api/workloads/upload` | Validate and store CSV/XLSX/XLS tasks |
+| `POST /api/workloads/manual` | Create or replace a normalized manual workload |
+| `GET /api/workloads?workspace_id=…` | Retrieve the saved workload |
+| `DELETE /api/workloads?workspace_id=…` | Reset workload, current carbon, and latest-run pointer |
+| `POST /api/carbon-data/inspect` | Inspect columns and mapping suggestions |
+| `POST /api/carbon-data/upload` | Validate, convert units, and store carbon values |
+| `GET /api/carbon-data?workspace_id=…` | Retrieve uploaded carbon records |
+| `POST /api/scheduler/run` | Execute FIFO and TRACE through the event engine |
+| `GET /api/scheduler/results?workspace_id=…` | Retrieve run ledgers, provenance, metrics, and checks |
+| `GET /api/scheduler/gantt?workspace_id=…` | Return schedule rows for charting |
+| `GET /api/scheduler/export?workspace_id=…` | Download the TRACE ledger as CSV |
+| `GET /api/analytics?workspace_id=…` | Retrieve emissions and schedule metrics |
+| `GET /api/validation?workspace_id=…` | Retrieve executed check statuses |
+
+See [TRACE Interactive Platform Architecture](docs/TRACE_INTERACTIVE_PLATFORM_ARCHITECTURE.md) for module responsibilities, execution/data flow, and current boundaries.
